@@ -1,0 +1,50 @@
+name: GLB to USDZ
+
+on:
+  push:
+    paths:
+      - 'assets/glb/**/*.glb'
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install USD tools
+        run: |
+          brew update
+          brew install usd
+
+      - name: Convert changed GLB to USDZ
+        shell: bash
+        run: |
+          set -e
+          mkdir -p dist/usd dist/usdz
+          CHANGED=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} | grep '^assets/glb/.*\.glb$' || true)
+          if [ -z "$CHANGED" ]; then
+            echo "No GLB changes detected"
+            exit 0
+          fi
+          for f in $CHANGED; do
+            base=$(basename "$f" .glb)
+            usd="dist/usd/$base.usda"
+            usdz="dist/usdz/$base.usdz"
+            echo "Converting $f -> $usd -> $usdz"
+            usd_from_gltf "$f" "$usd"
+            usdzip "$usdz" "$usd"
+          done
+
+      - name: Commit USDZ artifacts
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/usd dist/usdz
+          if git commit -m "Convert GLB to USDZ"; then
+            git push
+          else
+            echo "Nothing to commit"
+          fi
